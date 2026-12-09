@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Uitgaven Planner</title>
+<meta name="theme-color" content="#2d5a3d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Uitgaven">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f7f5f0;
+    --surface: #ffffff;
+    --surface2: #f0ede7;
+    --border: #e0dbd2;
+    --text: #1a1814;
+    --muted: #7a756d;
+    --accent: #2d5a3d;
+    --accent-light: #e8f0eb;
+    --var: #c98a3c;
+    --var-light: #fbf1e2;
+    --danger: #c0392b;
+    --danger-light: #fdf0ee;
+    --warn: #b8860b;
+    --warn-light: #fdf8ea;
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 1.25rem 2rem;
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  header h1 { font-family: 'DM Serif Display', serif; font-size: 1.6rem; font-weight: 400; }
+  header .sub { font-size: 13px; color: var(--muted); font-weight: 300; }
+  .header-actions { margin-left: auto; display: flex; gap: 0.5rem; flex-wrap: wrap; align-self: center; }
+
+  .btn {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 0.5rem 1rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: var(--surface2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #1e3f2b; }
+
+  main {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 1.75rem 1.5rem 3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.4rem 1.5rem;
+  }
+  .panel h2 {
+    font-family: 'DM Serif Display', serif;
+    font-weight: 400;
+    font-size: 1.1rem;
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .panel h2 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+
+  /* Inkomen */
+  .income-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+  .field label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 0.35rem;
+  }
+  input[type="text"], input[type="number"], input[type="password"], select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.5rem 0.7rem;
+    font-size: 14px;
+    font-family: 'DM Sans', sans-serif;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  input[type="number"] { -moz-appearance: textfield; }
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+
+  /* KPI's */
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1rem; }
+  .kpi.good { background: var(--accent-light); border-color: #b8d4c0; }
+  .kpi.warn { background: var(--warn-light); border-color: #e8d08a; }
+  .kpi.bad { background: var(--danger-light); border-color: #e8b8b4; }
+  .kpi.var { background: var(--var-light); border-color: #ecd2a8; }
+  .kpi-label { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin-bottom: 0.3rem; }
+  .kpi-value { font-family: 'DM Serif Display', serif; font-size: 1.5rem; line-height: 1.2; }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 0.2rem; }
+
+  .verdict { border-radius: var(--radius-sm); padding: 0.9rem 1.1rem; font-size: 13.5px; line-height: 1.5; }
+  .verdict.good { background: var(--accent-light); color: #1a3d24; border: 1px solid #b8d4c0; }
+  .verdict.warn { background: var(--warn-light); color: #5c440a; border: 1px solid #e8d08a; }
+  .verdict.bad { background: var(--danger-light); color: #6e1a14; border: 1px solid #e8b8b4; }
+
+  /* Charts */
+  .chart-row { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.25rem; }
+  .chart-box { position: relative; height: 300px; }
+
+  /* Tabel */
+  .table-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .table-head h2 { margin-bottom: 0; }
+  .tabs { display: flex; gap: 0.4rem; margin-left: auto; }
+  .tab-btn {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    padding: 0.35rem 0.8rem;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 760px; }
+  th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    padding: 0 0.4rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  td { padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.num { font-weight: 500; padding-right: 0.8rem; }
+  tfoot td { border-bottom: none; font-weight: 500; padding-top: 0.8rem; }
+  col.c-name { width: 26%; } col.c-cat { width: 20%; } col.c-type { width: 11%; }
+  col.c-amt { width: 13%; } col.c-freq { width: 12%; } col.c-m { width: 12%; } col.c-del { width: 6%; }
+
+  .del {
+    background: transparent; border: none; color: var(--muted); font-size: 20px; line-height: 1;
+    cursor: pointer; padding: 0.2rem 0.5rem; border-radius: 6px;
+  }
+  .del:hover { background: var(--danger-light); color: var(--danger); }
+
+  .table-actions { display: flex; gap: 0.5rem; margin-top: 1rem; flex-wrap: wrap; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 0.8rem; }
+
+  @media (max-width: 900px) {
+    header { padding: 1rem; }
+    main { padding: 1rem; }
+    .income-grid { grid-template-columns: 1fr; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .chart-row { grid-template-columns: 1fr; }
+    .tabs { margin-left: 0; }
+  }
+
+  /* Sync-status */
+  .sync-pill {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    font-family: 'DM Sans', sans-serif; font-size: 13px; font-weight: 500;
+    padding: 0.5rem 0.9rem; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+  }
+  .sync-pill:hover { background: var(--surface2); }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; background: #b0aaa0; }
+  .sync-pill.ok .sdot { background: var(--accent); }
+  .sync-pill.busy .sdot { background: var(--var); animation: pulse 1s infinite; }
+  .sync-pill.err .sdot { background: var(--danger); }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+
+  /* Modal */
+  .modal {
+    position: fixed; inset: 0; background: rgba(26, 24, 20, 0.45);
+    display: none; align-items: center; justify-content: center; padding: 1rem; z-index: 200;
+  }
+  .modal.open { display: flex; }
+  .modal-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 1.5rem; width: 100%; max-width: 460px; max-height: 90vh; overflow: auto;
+  }
+  .modal-card h2 {
+    font-family: 'DM Serif Display', serif; font-weight: 400; font-size: 1.15rem;
+    margin-bottom: 0.6rem; display: flex; align-items: center; gap: 0.5rem;
+  }
+  .modal-card h2 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .modal-card .field { margin-bottom: 0.8rem; }
+  .modal-card code { background: var(--surface2); padding: 0.05rem 0.35rem; border-radius: 4px; font-size: 12.5px; }
+  .small { font-size: 12.5px; color: var(--muted); }
+  .modal-msg { font-size: 13px; margin-top: 0.6rem; min-height: 1.3em; }
+  .modal-msg.err { color: var(--danger); }
+  .modal-msg.ok { color: var(--accent); }
+  .modal-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.8rem; }
+
+  /* Mobiel: tabelrijen als kaartjes */
+  @media (max-width: 700px) {
+    input[type="text"], input[type="number"], input[type="password"], select { font-size: 16px; }
+    header { gap: 0.6rem; }
+    .header-actions { margin-left: 0; width: 100%; }
+    table { min-width: 0; }
+    thead { display: none; }
+    tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 0.5rem; padding: 0.8rem 0; border-bottom: 1px solid var(--border); }
+    tbody td { border: none; padding: 0; }
+    tbody td:nth-child(1) { grid-column: 1 / -1; }
+    tbody td.num { text-align: left; padding: 0.4rem 0; font-size: 15px; }
+    tbody td:nth-child(7) { text-align: right; }
+    tfoot tr { display: flex; justify-content: space-between; }
+    tfoot td { padding: 0.8rem 0 0; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Uitgaven Planner</h1>
+  <span class="sub">vaste lasten vs. variabel · eenmalig invullen, alleen aanpassen bij wijzigingen</span>
+  <div class="header-actions">
+    <button class="sync-pill off" id="syncPill" onclick="openSync()" aria-label="Sync-instellingen"><span class="sdot"></span><span id="syncText">Niet verbonden</span></button>
+    <button class="btn" onclick="backupSave()">Back-up opslaan</button>
+    <button class="btn" onclick="document.getElementById('restoreFile').click()">Back-up laden</button>
+    <input type="file" id="restoreFile" accept="application/json" style="display:none" onchange="backupLoad(event)">
+    <button class="btn primary" onclick="exportToExcel()">Exporteer naar Excel</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- Inkomen -->
+  <section class="panel">
+    <h2><span class="dot"></span>Inkomen (netto, per maand)</h2>
+    <div class="income-grid">
+      <div class="field">
+        <label for="inc1">R. (€)</label>
+        <input type="number" id="inc1" min="0" step="50" data-inc="inc1">
+      </div>
+      <div class="field">
+        <label for="inc2">S. (€)</label>
+        <input type="number" id="inc2" min="0" step="50" data-inc="inc2">
+      </div>
+      <div class="field">
+        <label for="inc3">Overig, bijv. schenking (€)</label>
+        <input type="number" id="inc3" min="0" step="50" data-inc="inc3">
+      </div>
+    </div>
+  </section>
+
+  <!-- KPI's -->
+  <div class="kpi-grid" id="kpi-grid"></div>
+  <div id="verdict-box"></div>
+
+  <!-- Grafieken -->
+  <section class="chart-row">
+    <div class="panel">
+      <h2><span class="dot"></span>Vast vs. variabel</h2>
+      <div class="chart-box"><canvas id="donut" role="img" aria-label="Verdeling vaste lasten en variabele uitgaven"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2><span class="dot"></span>Per categorie (per maand)</h2>
+      <div class="chart-box"><canvas id="bars" role="img" aria-label="Uitgaven per categorie, vast en variabel"></canvas></div>
+    </div>
+  </section>
+
+  <!-- Tabel -->
+  <section class="panel">
+    <div class="table-head">
+      <h2><span class="dot"></span>Uitgaven</h2>
+      <div class="tabs">
+        <button class="tab-btn active" data-filter="alles" onclick="setFilter('alles')">Alles</button>
+        <button class="tab-btn" data-filter="vast" onclick="setFilter('vast')">Vast</button>
+        <button class="tab-btn" data-filter="variabel" onclick="setFilter('variabel')">Variabel</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <colgroup>
+          <col class="c-name"><col class="c-cat"><col class="c-type"><col class="c-amt"><col class="c-freq"><col class="c-m"><col class="c-del">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Omschrijving</th><th>Categorie</th><th>Type</th><th>Bedrag (€)</th><th>Per</th><th class="num">Per maand</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+        <tfoot>
+          <tr><td colspan="5" id="foot-label">Totaal</td><td class="num" id="foot-total">€ 0</td><td></td></tr>
+        </tfoot>
+      </table>
+    </div>
+    <datalist id="cats"></datalist>
+    <div class="table-actions">
+      <button class="btn primary" onclick="addRow()">+ Uitgave toevoegen</button>
+      <button class="btn" onclick="resetDefaults()">Terug naar beginwaarden</button>
+    </div>
+    <p class="hint">Wijzigingen worden automatisch opgeslagen op dit apparaat en, als je verbonden bent, gesynct met je private GitHub-repo. "Back-up opslaan" geeft je daarnaast een bestand om zelf te bewaren. Jaar- en kwartaalbedragen worden automatisch naar maandbedragen omgerekend.</p>
+  </section>
+
+</main>
+
+<div class="modal" id="syncModal" onclick="if (event.target === this) closeSync()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+    <h2 id="syncTitle"><span class="dot"></span>Sync met GitHub</h2>
+    <p class="small" style="margin-bottom:1rem">Je gegevens staan als <code>data.json</code> in een <strong>private</strong> GitHub-repo. Gebruik een fine-grained token met alleen toegang tot die ene repo (Contents: Read and write). Het token blijft op dit apparaat.</p>
+    <div class="field"><label for="gh_owner">GitHub-gebruikersnaam</label><input type="text" id="gh_owner" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><label for="gh_repo">Data-repo (private)</label><input type="text" id="gh_repo" placeholder="bijv. uitgaven-data" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><label for="gh_path">Bestand</label><input type="text" id="gh_path" value="data.json" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><label for="gh_token">Token</label><input type="password" id="gh_token" autocomplete="off" spellcheck="false"></div>
+    <div class="modal-msg" id="syncMsg"></div>
+    <div class="modal-actions">
+      <button class="btn primary" onclick="connectSync()">Verbinden</button>
+      <button class="btn" onclick="syncNowManual()">Nu syncen</button>
+      <button class="btn" onclick="disconnectSync()">Verbreken</button>
+      <button class="btn" onclick="closeSync()">Sluiten</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORE_KEY = 'uitgaven_planner_v1';
+const FREQ = { maand: 1, kwartaal: 1 / 3, jaar: 1 / 12 };
+const FREQ_LABEL = { maand: 'Maand', kwartaal: 'Kwartaal', jaar: 'Jaar' };
+const DEFAULT_CATS = ['Wonen', 'Energie & water', 'Verzekeringen', 'Abonnementen', 'Vervoer', 'Boodschappen', 'Uit eten & uitjes', 'Kleding & persoonlijk', 'Overig'];
+
+let filter = 'alles';
+let donut = null, bars = null;
+
+function uid() { return Math.random().toString(36).slice(2, 9); }
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function fmt(n) {
+  if (isNaN(n) || !isFinite(n)) return '—';
+  const sign = n < 0 ? '−' : '';
+  return sign + '€\u202f' + Math.abs(n).toLocaleString('nl-NL', { maximumFractionDigits: 0 });
+}
+function pct(n) { return isNaN(n) || !isFinite(n) ? '—' : n.toFixed(0) + '%'; }
+
+function defaults() {
+  const r = (name, cat, type, amount, freq) => ({ id: uid(), name, cat, type, amount, freq });
+  return {
+    inc1: 0, inc2: 0, inc3: 0, updatedAt: 0,
+    rows: [
+      // Vaste lasten
+      r('Hypotheek', 'Wonen', 'vast', 0, 'maand'),
+      r('VvE / servicekosten', 'Wonen', 'vast', 250, 'maand'),
+      r('Opstal- en inboedelverzekering', 'Verzekeringen', 'vast', 100, 'maand'),
+      r('Waterschap + afvalstoffenheffing', 'Wonen', 'vast', 900, 'jaar'),
+      r('Rioolheffing', 'Wonen', 'vast', 200, 'jaar'),
+      r('WOZ-belasting', 'Wonen', 'vast', 263, 'jaar'),
+      r('Energie (gas + stroom)', 'Energie & water', 'vast', 200, 'maand'),
+      r('Water', 'Energie & water', 'vast', 30, 'maand'),
+      r('Zorgverzekering (samen)', 'Verzekeringen', 'vast', 300, 'maand'),
+      r('Internet & tv', 'Abonnementen', 'vast', 50, 'maand'),
+      r('Telefoon (samen)', 'Abonnementen', 'vast', 40, 'maand'),
+      // Variabel
+      r('Boodschappen', 'Boodschappen', 'variabel', 600, 'maand'),
+      r('Uit eten & uitjes', 'Uit eten & uitjes', 'variabel', 150, 'maand'),
+      r('Vervoer (brandstof, OV)', 'Vervoer', 'variabel', 150, 'maand'),
+      r('Kleding & persoonlijke verzorging', 'Kleding & persoonlijk', 'variabel', 100, 'maand'),
+      r('Onderhoud huis & buffer', 'Wonen', 'variabel', 150, 'maand'),
+      r('Cadeaus & overig', 'Overig', 'variabel', 100, 'maand'),
+    ]
+  };
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (s && Array.isArray(s.rows)) { if (typeof s.updatedAt !== 'number') s.updatedAt = Date.now(); return s; }
+  } catch (e) { /* opslag niet beschikbaar */ }
+  return null;
+}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* negeren */ }
+}
+
+let state = load() || defaults();
+
+function monthly(r) { return (+r.amount || 0) * (FREQ[r.freq] || 1); }
+
+function summarize() {
+  let vast = 0, variabel = 0;
+  const byCat = {};
+  state.rows.forEach(r => {
+    const m = monthly(r);
+    if (r.type === 'vast') vast += m; else variabel += m;
+    const c = (r.cat || 'Overig').trim() || 'Overig';
+    byCat[c] = byCat[c] || { vast: 0, variabel: 0 };
+    byCat[c][r.type === 'vast' ? 'vast' : 'variabel'] += m;
+  });
+  const income = (+state.inc1 || 0) + (+state.inc2 || 0) + (+state.inc3 || 0);
+  return { vast, variabel, total: vast + variabel, income, byCat };
+}
+
+/* ---------- Tabel ---------- */
+function renderTable(focusId) {
+  const body = document.getElementById('rows');
+  const rows = state.rows.filter(r => filter === 'alles' || r.type === filter);
+  body.innerHTML = rows.map(r => `
+    <tr data-id="${r.id}">
+      <td><input type="text" data-f="name" value="${esc(r.name)}" placeholder="Omschrijving"></td>
+      <td><input type="text" data-f="cat" list="cats" value="${esc(r.cat)}"></td>
+      <td><select data-f="type">
+        <option value="vast"${r.type === 'vast' ? ' selected' : ''}>Vast</option>
+        <option value="variabel"${r.type === 'variabel' ? ' selected' : ''}>Variabel</option>
+      </select></td>
+      <td><input type="number" data-f="amount" min="0" step="1" value="${r.amount}"></td>
+      <td><select data-f="freq">
+        ${Object.keys(FREQ_LABEL).map(k => `<option value="${k}"${r.freq === k ? ' selected' : ''}>${FREQ_LABEL[k]}</option>`).join('')}
+      </select></td>
+      <td class="num" id="m_${r.id}">${fmt(monthly(r))}</td>
+      <td><button class="del" data-del="${r.id}" aria-label="Verwijderen">×</button></td>
+    </tr>`).join('');
+  if (focusId) {
+    const el = body.querySelector(`tr[data-id="${focusId}"] input[data-f="name"]`);
+    if (el) el.focus();
+  }
+}
+
+document.getElementById('rows').addEventListener('input', e => {
+  const tr = e.target.closest('tr');
+  const f = e.target.dataset.f;
+  if (!tr || !f) return;
+  const r = state.rows.find(x => x.id === tr.dataset.id);
+  if (!r) return;
+  r[f] = f === 'amount' ? (parseFloat(e.target.value) || 0) : e.target.value;
+  if (f === 'type' && filter !== 'alles') {
+    renderTable();
+  } else {
+    const cell = document.getElementById('m_' + r.id);
+    if (cell) cell.textContent = fmt(monthly(r));
+  }
+  changed();
+});
+
+document.getElementById('rows').addEventListener('click', e => {
+  const id = e.target.dataset.del;
+  if (!id) return;
+  state.rows = state.rows.filter(r => r.id !== id);
+  renderTable();
+  changed();
+});
+
+function addRow() {
+  const type = filter === 'vast' ? 'vast' : 'variabel';
+  const row = { id: uid(), name: '', cat: 'Overig', type, amount: 0, freq: 'maand' };
+  state.rows.push(row);
+  renderTable(row.id);
+  changed();
+}
+
+function setFilter(f) {
+  filter = f;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.filter === f));
+  renderTable();
+  update();
+}
+
+function resetDefaults() {
+  if (!confirm('Alle uitgaven terugzetten naar de beginwaarden? Je huidige invoer gaat dan verloren (ook in de GitHub-sync).')) return;
+  state = defaults();
+  syncIncomeInputs();
+  renderTable();
+  changed();
+}
+
+/* ---------- Inkomen ---------- */
+function syncIncomeInputs() {
+  ['inc1', 'inc2', 'inc3'].forEach(id => { document.getElementById(id).value = state[id]; });
+}
+document.querySelectorAll('[data-inc]').forEach(el => {
+  el.addEventListener('input', () => {
+    state[el.dataset.inc] = parseFloat(el.value) || 0;
+    changed();
+  });
+});
+
+/* ---------- Dashboard ---------- */
+function update() {
+  const s = summarize();
+  const left = s.income - s.total;
+  const fixedShare = s.income > 0 ? s.vast / s.income * 100 : NaN;
+  const spendShare = s.income > 0 ? s.total / s.income * 100 : NaN;
+
+  const fixedCls = isNaN(fixedShare) ? '' : fixedShare > 65 ? 'bad' : fixedShare > 50 ? 'warn' : 'good';
+  const kpis = [
+    { label: 'Vaste lasten', val: fmt(s.vast), sub: `${fmt(s.vast * 12)} per jaar`, cls: '' },
+    { label: 'Variabele uitgaven', val: fmt(s.variabel), sub: `${fmt(s.variabel * 12)} per jaar`, cls: 'var' },
+    { label: 'Totaal uitgaven', val: fmt(s.total), sub: `${fmt(s.total * 12)} per jaar`, cls: '' },
+    { label: 'Netto inkomen', val: fmt(s.income), sub: 'per maand', cls: '' },
+    { label: left >= 0 ? 'Overschot' : 'Tekort', val: fmt(Math.abs(left)), sub: left >= 0 ? `te sparen: ${fmt(left * 12)} per jaar` : 'uitgaven hoger dan inkomen', cls: left >= 0 ? 'good' : 'bad' },
+    { label: 'Vaste-lastenquote', val: pct(fixedShare), sub: 'vaste lasten van netto inkomen', cls: fixedCls },
+  ];
+  document.getElementById('kpi-grid').innerHTML = kpis.map(k => `
+    <div class="kpi ${k.cls}">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value">${k.val}</div>
+      <div class="kpi-sub">${k.sub}</div>
+    </div>`).join('');
+
+  // Verdict
+  let cls, text;
+  if (s.income <= 0) {
+    cls = 'warn';
+    text = '<strong>Vul je inkomen in</strong> om te zien hoe je vaste lasten en uitgaven zich verhouden tot wat er binnenkomt.';
+  } else if (left < 0) {
+    cls = 'bad';
+    text = `<strong>Je geeft ${fmt(Math.abs(left))} per maand meer uit dan er binnenkomt.</strong> Je vaste lasten zijn ${pct(fixedShare)} van je inkomen; kijk naar de variabele uitgaven (${fmt(s.variabel)}) voor de snelste winst.`;
+  } else if (fixedShare > 65) {
+    cls = 'warn';
+    text = `<strong>Hoge vaste lasten.</strong> Ze nemen ${pct(fixedShare)} van je inkomen in beslag, waardoor je weinig ruimte hebt om bij te sturen. Je houdt ${fmt(left)} per maand over.`;
+  } else if (fixedShare > 50) {
+    cls = 'warn';
+    text = `<strong>Redelijk, maar niet ruim.</strong> Vaste lasten zijn ${pct(fixedShare)} van je inkomen. Je houdt ${fmt(left)} per maand over (${pct(100 - spendShare)} van je inkomen).`;
+  } else {
+    cls = 'good';
+    text = `<strong>Gezonde verhouding.</strong> Vaste lasten zijn ${pct(fixedShare)} van je inkomen en je houdt ${fmt(left)} per maand over (${pct(100 - spendShare)} van je inkomen).`;
+  }
+  document.getElementById('verdict-box').innerHTML = `<div class="verdict ${cls}">${text}</div>`;
+
+  // Tabel-voet
+  const shown = state.rows.filter(r => filter === 'alles' || r.type === filter);
+  document.getElementById('foot-label').textContent =
+    filter === 'alles' ? 'Totaal per maand' : filter === 'vast' ? 'Totaal vaste lasten per maand' : 'Totaal variabel per maand';
+  document.getElementById('foot-total').textContent = fmt(shown.reduce((a, r) => a + monthly(r), 0));
+
+  // Categorie-suggesties
+  const cats = Array.from(new Set([...DEFAULT_CATS, ...state.rows.map(r => (r.cat || '').trim()).filter(Boolean)]));
+  document.getElementById('cats').innerHTML = cats.map(c => `<option value="${esc(c)}"></option>`).join('');
+
+  updateCharts(s);
+}
+
+function updateCharts(s) {
+  const GREEN = '#2d5a3d', AMBER = '#c98a3c';
+
+  if (!donut) {
+    donut = new Chart(document.getElementById('donut').getContext('2d'), {
+      type: 'doughnut',
+      data: { labels: ['Vaste lasten', 'Variabel'], datasets: [{ data: [0, 0], backgroundColor: [GREEN, AMBER], borderWidth: 2, borderColor: '#fff' }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, cutout: '62%',
+        plugins: {
+          legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, font: { family: 'DM Sans', size: 12 } } },
+          tooltip: { callbacks: { label: c => ` ${c.label}: ${fmt(c.parsed)} per maand` } }
+        }
+      }
+    });
+  }
+  donut.data.datasets[0].data = [Math.round(s.vast), Math.round(s.variabel)];
+  donut.update();
+
+  const cats = Object.keys(s.byCat).sort((a, b) =>
+    (s.byCat[b].vast + s.byCat[b].variabel) - (s.byCat[a].vast + s.byCat[a].variabel));
+
+  if (!bars) {
+    bars = new Chart(document.getElementById('bars').getContext('2d'), {
+      type: 'bar',
+      data: { labels: [], datasets: [
+        { label: 'Vast', data: [], backgroundColor: GREEN, borderRadius: 3 },
+        { label: 'Variabel', data: [], backgroundColor: AMBER, borderRadius: 3 }
+      ] },
+      options: {
+        indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, font: { family: 'DM Sans', size: 12 } } },
+          tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.parsed.x)}` } }
+        },
+        scales: {
+          x: { stacked: true, grid: { color: '#e8e4dc' }, ticks: { callback: v => '€' + v.toLocaleString('nl-NL') } },
+          y: { stacked: true, grid: { display: false }, ticks: { font: { family: 'DM Sans', size: 12 } } }
+        }
+      }
+    });
+  }
+  bars.data.labels = cats;
+  bars.data.datasets[0].data = cats.map(c => Math.round(s.byCat[c].vast));
+  bars.data.datasets[1].data = cats.map(c => Math.round(s.byCat[c].variabel));
+  bars.update();
+}
+
+/* ---------- Back-up ---------- */
+function backupSave() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'uitgaven_planner_backup.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function backupLoad(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      state = normalizeState(JSON.parse(reader.result));
+      syncIncomeInputs();
+      renderTable();
+      changed();
+    } catch (e) {
+      alert('Dit bestand kon niet worden geladen. Kies een back-up die eerder met deze planner is opgeslagen.');
+    }
+    ev.target.value = '';
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- Excel ---------- */
+function exportToExcel() {
+  const s = summarize();
+  const wb = XLSX.utils.book_new();
+
+  const left = s.income - s.total;
+  const overview = [
+    ['Uitgaven Planner — Overzicht', '', ''],
+    ['Gegenereerd', new Date().toLocaleDateString('nl-NL'), ''],
+    [''],
+    ['INKOMEN (NETTO, PER MAAND)', 'Per maand', 'Per jaar'],
+    ['R.', +state.inc1 || 0, (+state.inc1 || 0) * 12],
+    ['S.', +state.inc2 || 0, (+state.inc2 || 0) * 12],
+    ['Overig', +state.inc3 || 0, (+state.inc3 || 0) * 12],
+    ['Totaal inkomen', s.income, s.income * 12],
+    [''],
+    ['UITGAVEN', 'Per maand', 'Per jaar'],
+    ['Vaste lasten', Math.round(s.vast), Math.round(s.vast * 12)],
+    ['Variabele uitgaven', Math.round(s.variabel), Math.round(s.variabel * 12)],
+    ['Totaal uitgaven', Math.round(s.total), Math.round(s.total * 12)],
+    [''],
+    [left >= 0 ? 'Overschot' : 'Tekort', Math.round(left), Math.round(left * 12)],
+    ['Vaste-lastenquote (%)', s.income > 0 ? +(s.vast / s.income * 100).toFixed(1) : '', ''],
+    [''],
+    ['PER CATEGORIE', 'Vast (mnd)', 'Variabel (mnd)', 'Totaal (mnd)'],
+  ];
+  Object.keys(s.byCat)
+    .sort((a, b) => (s.byCat[b].vast + s.byCat[b].variabel) - (s.byCat[a].vast + s.byCat[a].variabel))
+    .forEach(c => overview.push([c, Math.round(s.byCat[c].vast), Math.round(s.byCat[c].variabel), Math.round(s.byCat[c].vast + s.byCat[c].variabel)]));
+  const ws1 = XLSX.utils.aoa_to_sheet(overview);
+  ws1['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 16 }];
+  XLSX.utils.book_append_sheet(wb, ws1, 'Overzicht');
+
+  const list = [['Omschrijving', 'Categorie', 'Type', 'Bedrag', 'Per', 'Per maand', 'Per jaar']];
+  state.rows.forEach(r => {
+    const m = monthly(r);
+    list.push([r.name, r.cat, r.type === 'vast' ? 'Vast' : 'Variabel', +r.amount || 0, FREQ_LABEL[r.freq], Math.round(m * 100) / 100, Math.round(m * 12 * 100) / 100]);
+  });
+  const ws2 = XLSX.utils.aoa_to_sheet(list);
+  ws2['!cols'] = [{ wch: 36 }, { wch: 22 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, ws2, 'Uitgaven');
+
+  XLSX.writeFile(wb, 'uitgaven_planner.xlsx');
+}
+
+/* ---------- Wijzigingen & normalisatie ---------- */
+function changed() {
+  state.updatedAt = Date.now();
+  save();
+  update();
+  scheduleSync();
+}
+
+function normalizeState(s) {
+  if (!s || !Array.isArray(s.rows)) throw new Error('ongeldig');
+  return {
+    inc1: parseFloat(s.inc1) || 0,
+    inc2: parseFloat(s.inc2) || 0,
+    inc3: parseFloat(s.inc3) || 0,
+    updatedAt: parseFloat(s.updatedAt) || 0,
+    rows: s.rows.map(r => ({
+      id: r.id || uid(),
+      name: String(r.name || ''),
+      cat: String(r.cat || 'Overig'),
+      type: r.type === 'vast' ? 'vast' : 'variabel',
+      amount: parseFloat(r.amount) || 0,
+      freq: FREQ[r.freq] ? r.freq : 'maand'
+    }))
+  };
+}
+
+/* ---------- GitHub sync ---------- */
+const CFG_KEY = 'uitgaven_planner_sync_v1';
+let cfg = loadCfg();
+let remoteSha = null, syncing = false, pendingSync = false, syncTimer = null;
+
+function loadCfg() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CFG_KEY));
+    if (c && c.owner && c.repo && c.token) return c;
+  } catch (e) { /* geen config */ }
+  return null;
+}
+function saveCfg() {
+  try {
+    if (cfg) localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+    else localStorage.removeItem(CFG_KEY);
+  } catch (e) { /* negeren */ }
+}
+
+function toB64(str) { return btoa(unescape(encodeURIComponent(str))); }
+function fromB64(b64) { return decodeURIComponent(escape(atob(b64.replace(/\s/g, '')))); }
+
+function setStatus(kind, text, detail) {
+  document.getElementById('syncPill').className = 'sync-pill ' + kind;
+  document.getElementById('syncText').textContent = text;
+  if (detail !== undefined) {
+    const msg = document.getElementById('syncMsg');
+    msg.textContent = detail;
+    msg.className = 'modal-msg ' + (kind === 'err' ? 'err' : kind === 'ok' ? 'ok' : '');
+  }
+}
+
+function repoBase() {
+  return 'https://api.github.com/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo);
+}
+function fileUrl() {
+  return repoBase() + '/contents/' + cfg.path.split('/').map(encodeURIComponent).join('/');
+}
+
+class SyncError extends Error {}
+
+async function ghFetch(url, opts) {
+  opts = opts || {};
+  const headers = Object.assign({
+    'Authorization': 'Bearer ' + cfg.token,
+    'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28'
+  }, opts.headers || {});
+  let res;
+  try {
+    res = await fetch(url, Object.assign({ cache: 'no-store' }, opts, { headers }));
+  } catch (e) {
+    throw new SyncError(navigator.onLine
+      ? 'Kon GitHub niet bereiken.'
+      : 'Geen verbinding — wijzigingen worden gesynct zodra je weer online bent.');
+  }
+  if (res.status === 401) throw new SyncError('Token ongeldig of verlopen.');
+  if (res.status === 403) throw new SyncError('Geen toegang: controleer de rechten van het token (Contents: Read and write) of probeer het later opnieuw.');
+  return res;
+}
+
+async function pullRemote() {
+  const res = await ghFetch(fileUrl());
+  if (res.status === 404) {
+    const repoRes = await ghFetch(repoBase());
+    if (!repoRes.ok) throw new SyncError('Repo niet gevonden, of het token heeft er geen toegang toe.');
+    remoteSha = null;
+    return null;
+  }
+  if (!res.ok) throw new SyncError('GitHub-fout (' + res.status + ').');
+  const j = await res.json();
+  remoteSha = j.sha;
+  try {
+    return normalizeState(JSON.parse(fromB64(j.content)));
+  } catch (e) {
+    throw new SyncError('Het bestand in de repo bevat geen geldige planner-gegevens.');
+  }
+}
+
+async function pushRemote() {
+  const body = {
+    message: 'Update uitgaven ' + new Date().toISOString(),
+    content: toB64(JSON.stringify(state, null, 2))
+  };
+  if (remoteSha) body.sha = remoteSha;
+  const res = await ghFetch(fileUrl(), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (res.status === 409 || res.status === 422) return false;
+  if (!res.ok) throw new SyncError('Opslaan mislukt (' + res.status + ').');
+  const j = await res.json();
+  remoteSha = j.content.sha;
+  return true;
+}
+
+async function syncNow() {
+  if (!cfg) { setStatus('off', 'Niet verbonden'); return false; }
+  if (syncing) { pendingSync = true; return false; }
+  syncing = true;
+  setStatus('busy', 'Syncen…', 'Bezig met syncen…');
+  let ok = false;
+  try {
+    for (let i = 0; i < 3 && !ok; i++) {
+      const remote = await pullRemote();
+      if (remote && remote.updatedAt > state.updatedAt) {
+        state = remote;
+        save();
+        syncIncomeInputs();
+        renderTable();
+        update();
+        ok = true;
+        break;
+      }
+      if (remote && remote.updatedAt === state.updatedAt) { ok = true; break; }
+      if (!remote && state.updatedAt === 0) { state.updatedAt = Date.now(); save(); }
+      ok = await pushRemote();
+    }
+    if (ok) setStatus('ok', 'Gesynct', 'Verbonden en gesynct ✓');
+    else setStatus('err', 'Sync-fout', 'Conflict bij opslaan. Probeer het opnieuw.');
+  } catch (e) {
+    ok = false;
+    setStatus('err', 'Sync-fout', e instanceof SyncError ? e.message : 'Onverwachte fout bij syncen.');
+  } finally {
+    syncing = false;
+    if (pendingSync) { pendingSync = false; scheduleSync(300); }
+  }
+  return ok;
+}
+
+function scheduleSync(delay) {
+  if (!cfg) return;
+  clearTimeout(syncTimer);
+  setStatus('busy', 'Wijzigingen…');
+  syncTimer = setTimeout(syncNow, delay === undefined ? 1500 : delay);
+}
+
+/* ---------- Sync-instellingen (modal) ---------- */
+function openSync() {
+  document.getElementById('gh_owner').value = cfg ? cfg.owner : '';
+  document.getElementById('gh_repo').value = cfg ? cfg.repo : '';
+  document.getElementById('gh_path').value = cfg ? cfg.path : 'data.json';
+  document.getElementById('gh_token').value = cfg ? cfg.token : '';
+  document.getElementById('syncMsg').textContent = '';
+  document.getElementById('syncModal').classList.add('open');
+}
+function closeSync() { document.getElementById('syncModal').classList.remove('open'); }
+
+async function connectSync() {
+  const owner = document.getElementById('gh_owner').value.trim();
+  const repo = document.getElementById('gh_repo').value.trim();
+  const path = (document.getElementById('gh_path').value.trim() || 'data.json').replace(/^\/+/, '');
+  const token = document.getElementById('gh_token').value.trim();
+  if (!owner || !repo || !token) {
+    setStatus(cfg ? 'ok' : 'off', cfg ? 'Gesynct' : 'Niet verbonden', '');
+    const msg = document.getElementById('syncMsg');
+    msg.textContent = 'Vul gebruikersnaam, repo en token in.';
+    msg.className = 'modal-msg err';
+    return;
+  }
+  cfg = { owner, repo, path, token };
+  saveCfg();
+  remoteSha = null;
+  const ok = await syncNow();
+  if (ok) setTimeout(closeSync, 900);
+}
+async function syncNowManual() {
+  if (!cfg) { setStatus('off', 'Niet verbonden', 'Vul eerst je gegevens in en klik op Verbinden.'); return; }
+  await syncNow();
+}
+function disconnectSync() {
+  if (!confirm('Sync verbreken? Je gegevens blijven bewaard op dit apparaat en in de repo.')) return;
+  clearTimeout(syncTimer);
+  cfg = null;
+  saveCfg();
+  remoteSha = null;
+  document.getElementById('gh_token').value = '';
+  setStatus('off', 'Niet verbonden', 'Verbroken. Je gegevens blijven lokaal bewaard.');
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg) syncNow(); });
+window.addEventListener('online', () => { if (cfg) syncNow(); });
+
+/* ---------- Start ---------- */
+syncIncomeInputs();
+renderTable();
+update();
+if (cfg) syncNow(); else setStatus('off', 'Niet verbonden');
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
