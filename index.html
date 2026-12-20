@@ -170,6 +170,16 @@
   }
   .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
 
+  /* Onderhoudsreserve */
+  .res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem 1rem; margin-bottom: 1rem; }
+  .res-check { display: flex; align-items: center; gap: 0.5rem; font-size: 13px; color: var(--muted); margin: 0 0 1rem; }
+  .res-check input { width: auto; }
+  .res-bar { height: 10px; border-radius: 6px; background: var(--border); overflow: hidden; margin: 0.4rem 0 0.2rem; }
+  .res-bar > div { height: 100%; background: var(--accent); }
+  .res-grid input { width: 100%; }
+  .res-log td input, .res-log td select { width: 100%; }
+  .res-log table { min-width: 0; }
+  .res-chart { position: relative; height: 220px; margin: 1rem 0; }
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; min-width: 760px; }
   th {
@@ -346,6 +356,32 @@
     <p class="hint">Wijzigingen worden automatisch opgeslagen op dit apparaat en, als je verbonden bent, gesynct met je private GitHub-repo. "Back-up opslaan" geeft je daarnaast een bestand om zelf te bewaren. Jaar- en kwartaalbedragen worden automatisch naar maandbedragen omgerekend.</p>
   </section>
 
+  <!-- Onderhoudsreserve -->
+  <section class="panel" id="reservePanel">
+    <h2><span class="dot"></span>Onderhoudsreserve</h2>
+    <div class="kpi-grid" id="res-kpis"></div>
+    <div class="res-grid">
+      <div class="field"><label for="res_start">Startmaand</label><input type="month" id="res_start" data-res="start"></div>
+      <div class="field"><label for="res_startBal">Startsaldo (€)</label><input type="number" id="res_startBal" step="50" data-res="startBal"></div>
+      <div class="field"><label for="res_monthly">Storting per maand (€)</label><input type="number" id="res_monthly" min="0" step="10" data-res="monthly"></div>
+      <div class="field"><label for="res_target">Doelbedrag (€, optioneel)</label><input type="number" id="res_target" min="0" step="500" data-res="target"></div>
+    </div>
+    <label class="res-check"><input type="checkbox" id="res_link"> <span id="res_link_label">Storting overnemen uit de uitgavenregel "Onderhoud"</span></label>
+    <div id="res-progress"></div>
+    <div class="res-chart"><canvas id="resChart"></canvas></div>
+    <h3 style="font-size:13px;margin:1rem 0 0.5rem">Opnames en extra stortingen</h3>
+    <div class="table-wrap res-log">
+      <table>
+        <thead><tr><th>Datum</th><th>Omschrijving</th><th>Soort</th><th>Bedrag (€)</th><th></th></tr></thead>
+        <tbody id="res-rows"></tbody>
+      </table>
+    </div>
+    <div class="table-actions">
+      <button class="btn primary" onclick="addResItem()">+ Opname of storting</button>
+    </div>
+    <p class="hint">De maandelijkse storting telt elke maand automatisch mee vanaf de startmaand. Leg hier alleen vast wat je daadwerkelijk uit de reserve hebt betaald (opname) of extra hebt bijgestort.</p>
+  </section>
+
 </main>
 
 <div class="modal" id="syncModal" onclick="if (event.target === this) closeSync()">
@@ -386,10 +422,34 @@ function fmt(n) {
 }
 function pct(n) { return isNaN(n) || !isFinite(n) ? '—' : n.toFixed(0) + '%'; }
 
+function monthKey(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function defaultReserve() {
+  return { start: monthKey(), startBal: 0, monthly: 0, link: true, target: 0, items: [] };
+}
+function normalizeReserve(r) {
+  const d = defaultReserve();
+  if (!r || typeof r !== 'object') return d;
+  return {
+    start: /^\d{4}-\d{2}$/.test(r.start || '') ? r.start : d.start,
+    startBal: parseFloat(r.startBal) || 0,
+    monthly: parseFloat(r.monthly) || 0,
+    link: r.link !== false,
+    target: parseFloat(r.target) || 0,
+    items: Array.isArray(r.items) ? r.items.map(i => ({
+      id: i.id || uid(),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(i.date || '') ? i.date : new Date().toISOString().slice(0, 10),
+      desc: String(i.desc || ''),
+      kind: i.kind === 'storting' ? 'storting' : 'opname',
+      amount: parseFloat(i.amount) || 0
+    })) : []
+  };
+}
+
 function defaults() {
   const r = (name, cat, type, amount, freq) => ({ id: uid(), name, cat, type, amount, freq });
   return {
     inc1: 0, inc2: 0, inc3: 0, updatedAt: 0,
+    reserve: defaultReserve(),
     rows: [
       // Vaste lasten
       r('Hypotheek', 'Wonen', 'vast', 0, 'maand'),
@@ -419,7 +479,7 @@ function load() {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw);
-    if (s && Array.isArray(s.rows)) { if (typeof s.updatedAt !== 'number') s.updatedAt = Date.now(); return s; }
+    if (s && Array.isArray(s.rows)) { if (typeof s.updatedAt !== 'number') s.updatedAt = Date.now(); s.reserve = normalizeReserve(s.reserve); return s; }
   } catch (e) { /* opslag niet beschikbaar */ }
   return null;
 }
@@ -582,6 +642,7 @@ function update() {
   document.getElementById('cats').innerHTML = cats.map(c => `<option value="${esc(c)}"></option>`).join('');
 
   updateCharts(s);
+  renderReserve();
 }
 
 function updateCharts(s) {
@@ -631,6 +692,147 @@ function updateCharts(s) {
   bars.data.datasets[1].data = cats.map(c => Math.round(s.byCat[c].variabel));
   bars.update();
 }
+
+/* ---------- Onderhoudsreserve ---------- */
+let resChart = null;
+function maintRow() { return state.rows.find(r => /onderhoud/i.test(r.name || '')); }
+function resMonthly() {
+  const R = state.reserve;
+  if (R.link) { const m = maintRow(); if (m) return monthly(m); }
+  return R.monthly;
+}
+function monthIndex(key) { const p = key.split('-'); return (+p[0]) * 12 + (+p[1]) - 1; }
+function itemDelta(i) { return (i.kind === 'storting' ? 1 : -1) * (+i.amount || 0); }
+
+// Saldo aan het einde van maand `key`: startsaldo + stortingen (start t/m key) + items t/m key
+function resBalanceAt(key) {
+  const R = state.reserve;
+  const n = monthIndex(key) - monthIndex(R.start) + 1;
+  if (n < 1) return R.startBal;
+  const upTo = key + '-31';
+  const items = R.items.filter(i => i.date >= R.start + '-01' && i.date <= upTo).reduce((a, i) => a + itemDelta(i), 0);
+  return R.startBal + n * resMonthly() + items;
+}
+function addMonths(key, k) {
+  const idx = monthIndex(key) + k;
+  return Math.floor(idx / 12) + '-' + String(idx % 12 + 1).padStart(2, '0');
+}
+
+function renderReserve() {
+  const R = state.reserve;
+  const now = monthKey();
+  const m = resMonthly();
+  const saldo = resBalanceAt(now < R.start ? R.start : now);
+  const in12 = resBalanceAt(addMonths(now < R.start ? R.start : now, 12));
+  const opn = R.items.filter(i => i.kind === 'opname').reduce((a, i) => a + (+i.amount || 0), 0);
+  const kp = [
+    { label: 'Saldo nu', val: fmt(saldo), sub: 'incl. stortingen t/m deze maand', cls: saldo < 0 ? 'bad' : 'good' },
+    { label: 'Storting per maand', val: fmt(m), sub: fmt(m * 12) + ' per jaar', cls: '' },
+    { label: 'Over 12 maanden', val: fmt(in12), sub: 'bij gelijkblijvende storting', cls: '' },
+    { label: 'Totaal opgenomen', val: fmt(opn), sub: 'sinds de startmaand', cls: 'var' },
+  ];
+  document.getElementById('res-kpis').innerHTML = kp.map(k => `
+    <div class="kpi ${k.cls}"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.val}</div><div class="kpi-sub">${k.sub}</div></div>`).join('');
+
+  const prog = document.getElementById('res-progress');
+  if (R.target > 0) {
+    const p = Math.max(0, Math.min(100, saldo / R.target * 100));
+    let when = '';
+    if (saldo < R.target && m > 0) when = ' · bij deze storting bereikt in ' + Math.ceil((R.target - saldo) / m) + ' maanden';
+    prog.innerHTML = `<div class="small">Doel ${fmt(R.target)}: ${pct(saldo / R.target * 100)} bereikt${when}</div><div class="res-bar"><div style="width:${p}%"></div></div>`;
+  } else prog.innerHTML = '';
+
+  // Sync invoervelden (zonder focus te storen)
+  const set = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+  set('res_start', R.start); set('res_startBal', R.startBal); set('res_target', R.target || '');
+  set('res_monthly', R.link && maintRow() ? Math.round(m * 100) / 100 : R.monthly);
+  document.getElementById('res_monthly').disabled = !!(R.link && maintRow());
+  document.getElementById('res_link').checked = !!R.link;
+  const mr = maintRow();
+  document.getElementById('res_link_label').textContent = mr
+    ? 'Storting overnemen uit uitgavenregel "' + mr.name + '"'
+    : 'Storting overnemen uit uitgaven (geen regel met "Onderhoud" gevonden)';
+
+  // Grafiek: saldo per maand, start t/m 12 maanden vooruit
+  const from = R.start;
+  const nowK = now < from ? from : now;
+  const to = addMonths(nowK, 12);
+  const labels = [], data = [];
+  for (let k = from, g = 0; monthIndex(k) <= monthIndex(to) && g < 400; k = addMonths(k, 1), g++) {
+    labels.push(k); data.push(Math.round(resBalanceAt(k)));
+  }
+  const nowIdx = labels.indexOf(nowK);
+  if (!resChart) {
+    resChart = new Chart(document.getElementById('resChart').getContext('2d'), {
+      type: 'line',
+      data: { labels: [], datasets: [
+        { label: 'Saldo', data: [], borderColor: '#2d5a3d', backgroundColor: 'rgba(45,90,61,0.12)', fill: true, tension: 0.2, pointRadius: 0,
+          segment: { borderDash: ctx => ctx.p0DataIndex >= resChart.$nowIdx ? [5, 4] : undefined } }
+      ] },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + fmt(c.parsed.y) } } },
+        scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { grid: { color: '#e8e4dc' }, ticks: { callback: v => '€' + v.toLocaleString('nl-NL') } } }
+      }
+    });
+  }
+  resChart.$nowIdx = nowIdx < 0 ? labels.length : nowIdx;
+  resChart.data.labels = labels;
+  resChart.data.datasets[0].data = data;
+  resChart.update();
+
+  renderResRows();
+}
+
+function renderResRows(focusId) {
+  const body = document.getElementById('res-rows');
+  if (body.contains(document.activeElement) && !focusId) return;
+  const items = state.reserve.items.slice().sort((a, b) => a.date < b.date ? 1 : -1);
+  body.innerHTML = items.map(i => `
+    <tr data-id="${i.id}">
+      <td><input type="date" data-rf="date" value="${esc(i.date)}"></td>
+      <td><input type="text" data-rf="desc" value="${esc(i.desc)}" placeholder="bijv. Schilderwerk kozijnen"></td>
+      <td><select data-rf="kind"><option value="opname"${i.kind === 'opname' ? ' selected' : ''}>Opname</option><option value="storting"${i.kind === 'storting' ? ' selected' : ''}>Extra storting</option></select></td>
+      <td><input type="number" data-rf="amount" min="0" step="1" value="${i.amount}"></td>
+      <td><button class="del" data-rdel="${i.id}" aria-label="Verwijderen">×</button></td>
+    </tr>`).join('');
+  if (focusId) { const el = body.querySelector(`tr[data-id="${focusId}"] input[data-rf="desc"]`); if (el) el.focus(); }
+}
+
+function addResItem() {
+  const it = { id: uid(), date: new Date().toISOString().slice(0, 10), desc: '', kind: 'opname', amount: 0 };
+  state.reserve.items.push(it);
+  renderResRows(it.id);
+  changed();
+}
+document.getElementById('res-rows').addEventListener('input', e => {
+  const tr = e.target.closest('tr'), f = e.target.dataset.rf;
+  if (!tr || !f) return;
+  const it = state.reserve.items.find(x => x.id === tr.dataset.id);
+  if (!it) return;
+  it[f] = f === 'amount' ? (parseFloat(e.target.value) || 0) : e.target.value;
+  if (f === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) return;
+  changed();
+});
+document.getElementById('res-rows').addEventListener('click', e => {
+  const id = e.target.dataset.rdel;
+  if (!id) return;
+  state.reserve.items = state.reserve.items.filter(i => i.id !== id);
+  renderResRows(); changed();
+});
+document.querySelectorAll('[data-res]').forEach(el => {
+  el.addEventListener('input', () => {
+    const k = el.dataset.res;
+    if (k === 'start') { if (!/^\d{4}-\d{2}$/.test(el.value)) return; state.reserve.start = el.value; }
+    else state.reserve[k] = parseFloat(el.value) || 0;
+    changed();
+  });
+});
+document.getElementById('res_link').addEventListener('change', e => {
+  state.reserve.link = e.target.checked;
+  if (!e.target.checked) state.reserve.monthly = Math.round(resMonthly() * 100) / 100;
+  changed();
+});
 
 /* ---------- Back-up ---------- */
 function backupSave() {
@@ -703,6 +905,22 @@ function exportToExcel() {
   ws2['!cols'] = [{ wch: 36 }, { wch: 22 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(wb, ws2, 'Uitgaven');
 
+  const R = state.reserve, nowK = monthKey();
+  const resSheet = [
+    ['Onderhoudsreserve', ''],
+    ['Startmaand', R.start],
+    ['Startsaldo', R.startBal],
+    ['Storting per maand', Math.round(resMonthly() * 100) / 100],
+    ['Saldo nu', Math.round(resBalanceAt(nowK < R.start ? R.start : nowK))],
+    ['Doelbedrag', R.target || ''],
+    [''],
+    ['Datum', 'Omschrijving', 'Soort', 'Bedrag'],
+  ];
+  R.items.slice().sort((a, b) => a.date < b.date ? -1 : 1).forEach(i => resSheet.push([i.date, i.desc, i.kind === 'storting' ? 'Extra storting' : 'Opname', +i.amount || 0]));
+  const ws3 = XLSX.utils.aoa_to_sheet(resSheet);
+  ws3['!cols'] = [{ wch: 22 }, { wch: 34 }, { wch: 16 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, ws3, 'Onderhoudsreserve');
+
   XLSX.writeFile(wb, 'uitgaven_planner.xlsx');
 }
 
@@ -721,6 +939,7 @@ function normalizeState(s) {
     inc2: parseFloat(s.inc2) || 0,
     inc3: parseFloat(s.inc3) || 0,
     updatedAt: parseFloat(s.updatedAt) || 0,
+    reserve: normalizeReserve(s.reserve),
     rows: s.rows.map(r => ({
       id: r.id || uid(),
       name: String(r.name || ''),
